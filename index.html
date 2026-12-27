@@ -92,9 +92,9 @@ function partsDue(){var t=0;S.jobs.forEach(function(j){t+=parts(j).b});S.tr.forE
 function partsProfit(){var t=0;S.jobs.forEach(function(j){var p=parts(j);t+=p.s-p.b});return t}
 function jobNet(j){var p=parts(j);return j.labor+(p.s-p.b)+(j.travel-j.snap-(j.van||0))}
 function share(r){return r.fee*r.pct/100}
-function balance(){var t=S.open;S.jobs.forEach(function(j){t+=paidSum(j)-j.snap-(j.van||0)});S.tr.forEach(function(x){t-=x.amt});S.refs.forEach(function(r){if(r.settled)t+=share(r)});S.exp.forEach(function(e){t-=e.amount});return t}
+function balance(){var t=S.open;S.jobs.forEach(function(j){t+=paidSum(j)-j.snap-(j.van||0)});S.tr.forEach(function(x){t-=x.amt});S.po.forEach(function(x){t-=x.amt});S.refs.forEach(function(r){if(r.settled)t+=share(r)});S.exp.forEach(function(e){t-=e.amount});return t}
 function inP(iso){return period==='all'||mkey(iso)===period}
-var CATS={daily:'خرج روزمره',inst:'قسط',tool:'ابزار و وسایل'};
+var CATS={daily:'خرج روزمره',inst:'قسط',tool:'ابزار و وسایل',ride:'رفت و آمد (اسنپ)'};
 
 function render(){
   $('#nav').innerHTML=TABS.map(function(t){return '<button class="'+(tab===t[0]?'on':'')+'" data-act="tab" data-v="'+t[0]+'">'+t[1]+'</button>'}).join('');
@@ -116,6 +116,7 @@ function vHome(){
   var owed=0;S.refs.forEach(function(r){if(!r.settled)owed+=share(r)});
   return '<div class="card bal"><small>موجودی حساب</small><b>'+fa(balance())+' <small>تومان</small></b></div>'+
   '<div class="card row"><span class="mute">مانده برای انتقال به کارت قطعات</span><b>'+fa(partsDue())+'</b></div>'+
+  '<div class="card row"><span class="mute">تقسیم آخر ماه (حساب کارکنان)</span><button class="sm" data-act="addpo">ثبت تقسیم</button></div>'+
   '<div class="card"><select data-act="period">'+opts+'</select>'+
   '<div class="row"><span>جمع درآمد (دستمزد + قطعات + سفر + ارجاعی)</span><b class="pos">'+fa(lab+pp+tr+rf)+' تومان</b></div>'+
   '<div class="row"><span class="mute">سود قطعات</span><span>'+fa(pp)+'</span></div>'+
@@ -125,7 +126,7 @@ function vHome(){
   '<div class="row"><span class="mute">سهم کارهای ارجاعی</span><span>'+fa(rf)+'</span></div>'+
   '<div class="row"><span class="mute">هزینه‌ها</span><span class="neg">−'+fa(ex)+'</span></div>'+'<div class="row"><span>سود خالص</span><b class="'+(net<0?'neg':'pos')+'">'+fa(net)+' تومان</b></div></div>'+
   '<h2>بدهی مشتری‌ها</h2>'+(debts.length?debts.map(function(j){return '<div class="card row"><div><b>'+esc(j.customer)+'</b><div class="mute">'+esc(j.device)+' · '+jal(j.date)+'</div></div><div style="text-align:left">'+'الباقی '+money(remain(j))+'<br><button class="sm" data-act="addpay" data-v="'+j.id+'">ثبت وجه</button></div></div>'}).join(''):'<div class="empty">بدهی باز نداری.</div>')+
-  (owed>0?'<div class="card row"><span>سهم تسویه‌نشده از همکارها</span><b>'+fa(owed)+' تومان</b></div>':'');
+  (owed>0?'<div class="card row"><span>سهم تسویه‌نشده از همکارها</span><b>'+fa(owed)+' تومان</b></div>':'')+poList();
 }
 function vJobs(){
   var l=S.jobs.slice().sort(function(a,b){return b.date.localeCompare(a.date)});
@@ -152,10 +153,12 @@ function vTr(){
 }
 var ledF='all';
 var LK={all:'همه',ride:'اسنپ و وانت کارها',tr:'انتقال به کارت قطعات',pay:'وجه‌های مشتری',ref:'سهم ارجاعی',exp:'هزینه‌ها'};
+LK.po='تقسیم آخر ماه';
 function ledger(){var L=[];
   S.jobs.forEach(function(j){(j.pays||[]).forEach(function(p){L.push({d:p.date,k:'pay',t:'وجه '+j.customer,a:p.amt})});if(j.snap)L.push({d:j.date,k:'ride',t:'اسنپ کار '+j.customer,a:-j.snap});if(j.van)L.push({d:j.date,k:'ride',t:'وانت کار '+j.customer,a:-j.van})});
   S.tr.forEach(function(x){L.push({d:x.date,k:'tr',t:'انتقال به کارت قطعات'+(x.note?' · '+x.note:''),a:-x.amt})});
   S.refs.forEach(function(r){if(r.settled)L.push({d:r.date,k:'ref',t:'سهم از '+r.partner,a:share(r)})});
+  S.po.forEach(function(x){L.push({d:x.date,k:'po',t:'تقسیم آخر ماه (حساب کارکنان)',a:-x.amt})});
   S.exp.forEach(function(e){L.push({d:e.date,k:'exp',t:e.title||CATS[e.cat],a:-e.amount})});
   return L.sort(function(a,b){return b.d.localeCompare(a.d)})}
 function vLed(){
@@ -164,6 +167,8 @@ function vLed(){
   return '<h2>گردش حساب</h2><div class="card"><select data-act="ledf">'+o+'</select><div class="row"><span>جمع این فهرست</span><b class="'+(sum<0?'neg':'pos')+'">'+fa(sum)+' تومان</b></div></div>'+
   (L.length?L.map(function(x){return '<div class="card row"><div><b>'+esc(x.t)+'</b><div class="mute">'+jal(x.d)+'</div></div><b class="'+(x.a<0?'neg':'pos')+'">'+(x.a<0?'−':'+')+fa(Math.abs(x.a))+'</b></div>'}).join(''):'<div class="empty">موردی نیست.</div>');
 }
+var poBase=0;
+function poList(){var l=S.po.slice().sort(function(a,b){return b.date.localeCompare(a.date)});if(!l.length)return '';return '<h2>تقسیم‌های ماهانه</h2>'+l.map(function(x){return '<div class="card item" data-act="edit" data-t="po" data-v="'+x.id+'"><div class="row" style="border:0;padding:0"><b>'+jal(x.date)+'</b><b>'+fa(x.amt)+'</b></div><div class="mute">'+esc(x.n1||'نفر اول')+': '+fa(x.amt/2)+' · '+esc(x.n2||'نفر دوم')+': '+fa(x.amt/2)+'</div></div>'}).join('')}
 function vExp(){
   var l=S.exp.slice().sort(function(a,b){return b.date.localeCompare(a.date)});
   if(!l.length)return '<div class="empty">هزینه‌ای ثبت نشده. قهوه، غذا، قسط و ابزار رو اینجا بزن.</div>';
@@ -184,7 +189,7 @@ function find(a,id){return S[a].filter(function(x){return x.id===id})[0]}
 function wrow(w){w=w||{};return '<div class="wrow"><input class="wn" placeholder="عنوان (مثلاً تعمیر برد)" value="'+esc(w.name||'')+'"><input class="wa" inputmode="numeric" placeholder="مبلغ" value="'+(w.amt||'')+'"></div>'}
 function payrow(p){p=p||{};return '<div class="payrow"><input class="pa" inputmode="numeric" placeholder="مبلغ وجه" value="'+(p.amt||'')+'">'+dp(p.date||today())+'</div>'}
 function readJob(){var q=function(k){return $('#'+k).value},w=[],ps=[],py=[],lab=0;document.querySelectorAll('.wrow').forEach(function(r){var n=r.querySelector('.wn').value.trim(),a=num(r.querySelector('.wa').value);if(n||a){w.push({name:n,amt:a});lab+=a}});document.querySelectorAll('.prow').forEach(function(r){var n=r.querySelector('.pn').value.trim(),b=num(r.querySelector('.pb').value),s=num(r.querySelector('.ps').value);if(n||b||s)ps.push({name:n,buy:b,sell:s})});document.querySelectorAll('.payrow').forEach(function(r){var a=num(r.querySelector('.pa').value);if(a)py.push({amt:a,date:dpv(r.querySelector('.dp'))})});return{customer:q('f_c').trim(),device:q('f_d').trim(),brand:q('f_b').trim(),city:q('f_city').trim(),date:dpv($('#f_dt')),status:q('f_st'),wages:w,labor:lab,parts:ps,travel:num(q('f_t')),snap:num(q('f_s')),van:num(q('f_v')),pays:py}}
-function upd(){var s=$('#sm');if(!s)return;var j=readJob(),t=jobTotal(j),p=paidSum(j);s.innerHTML='<div class="row"><span>جمع</span><b>'+fa(t)+'</b></div><div class="row"><span>وجه دریافتی</span><span class="pos">'+fa(p)+'</span></div><div class="row"><span>الباقی</span><b>'+fa(t-p)+'</b></div>'}
+function upd(){var pv=$('#pv');if(pv){var am=num($('#f_a').value);pv.textContent='سهم هر نفر: '+fa(am/2)+' تومان · می‌مونه توی کارت: '+fa(poBase-am)}var s=$('#sm');if(!s)return;var j=readJob(),t=jobTotal(j),p=paidSum(j);s.innerHTML='<div class="row"><span>جمع</span><b>'+fa(t)+'</b></div><div class="row"><span>وجه دریافتی</span><span class="pos">'+fa(p)+'</span></div><div class="row"><span>الباقی</span><b>'+fa(t-p)+'</b></div>'}
 function form(t,id){
   if(t==='job'){var j=find('jobs',id)||{date:today(),status:'done',wages:[],parts:[],pays:[]};
     sheet('<h3>'+(id?'ویرایش کار':'کار جدید')+'</h3>'+fld('مشتری','f_c',j.customer)+'<div class="two"><div>'+fld('دستگاه','f_d',j.device)+'</div><div>'+fld('مارک','f_b',j.brand)+'</div></div>'+fld('شهر','f_city',j.city)+
@@ -196,6 +201,8 @@ function form(t,id){
     '<label>وجه‌های دریافتی (مبلغ، تاریخ)</label><div id="pyl">'+(j.pays||[]).map(payrow).join('')+'</div><button class="sec sm" data-act="addp" style="margin-bottom:10px">+ وجه</button><div class="card" id="sm"></div>'+btns('job',id));
   }else if(t==='ref'){var r=find('refs',id)||{date:today(),settled:false};
     sheet('<h3>'+(id?'ویرایش کار ارجاعی':'کار ارجاعی جدید')+'</h3>'+fld('تعمیرکار همکار','f_pt',r.partner)+fld('مشتری','f_c',r.customer)+fld('دستگاه','f_d',r.device)+'<label>تاریخ</label>'+dp(r.date,'f_dt')+fld('دستمزد همکار','f_f',r.fee,1)+fld('درصد من','f_pc',r.pct,1)+'<div class="chk"><input type="checkbox" id="f_p"'+(r.settled?' checked':'')+'><span>سهمم رو گرفتم</span></div>'+btns('ref',id));
+  }else if(t==='po'){var po=find('po',id)||{date:today()};poBase=balance()+(id?po.amt:0);
+    sheet('<h3>'+(id?'ویرایش تقسیم':'تقسیم آخر ماه')+'</h3><div class="mute">موجودی کارت: '+fa(poBase)+' تومان</div>'+fld('مبلغ خروجی از کارت (می‌تونه کمتر از موجودی باشه)','f_a',po.amt||Math.max(0,Math.round(poBase)),1)+'<div id="pv" class="card"></div><div class="two"><div>'+fld('نفر اول','f_n1',po.n1)+'</div><div>'+fld('نفر دوم','f_n2',po.n2)+'</div></div><label>تاریخ</label>'+dp(po.date,'f_dt')+btns('po',id));
   }else if(t==='tr'){var x=find('tr',id)||{date:today()};
     sheet('<h3>'+(id?'ویرایش انتقال':'انتقال به کارت قطعات')+'</h3>'+fld('مبلغ','f_a',x.amt,1)+fld('توضیح (اختیاری)','f_n',x.note)+'<label>تاریخ</label>'+dp(x.date,'f_dt')+btns('tr',id));
   }else{var e=find('exp',id)||{date:today(),cat:'daily'};
@@ -205,6 +212,7 @@ function form(t,id){
 function put(a,o,id){if(id){var i=S[a].findIndex(function(x){return x.id===id});o.id=id;S[a][i]=o}else{o.id=uid();S[a].push(o)}}
 function doSave(t,id){
   var v=function(k){return $('#'+k).value},dtv=dpv($('#f_dt'));
+  if(t==='po'){var pm=num(v('f_a'));if(!pm){alert('مبلغ رو بنویس.');return}put('po',{amt:pm,n1:v('f_n1').trim(),n2:v('f_n2').trim(),date:dtv},id);save();close();render();return}
   if(t==='tr'){var am=num(v('f_a'));if(!am){alert('مبلغ رو بنویس.');return}put('tr',{amt:am,note:v('f_n').trim(),date:dtv},id);save();close();render();return}
   if(t==='job'){
     if(!v('f_c').trim()){alert('اسم مشتری رو بنویس.');return}
@@ -230,7 +238,8 @@ document.addEventListener('click',function(ev){
   else if(a==='close')close();
   else if(a==='addpart')$('#pl').insertAdjacentHTML('beforeend',prow());
   else if(a==='save')doSave(t,v);
-  else if(a==='del'){if(confirm('حذف بشه؟')){var k={job:'jobs',ref:'refs',tr:'tr',exp:'exp'}[t];S[k]=S[k].filter(function(x){return x.id!==v});save();close();render()}}
+  else if(a==='del'){if(confirm('حذف بشه؟')){var k={job:'jobs',ref:'refs',tr:'tr',po:'po',exp:'exp'}[t];S[k]=S[k].filter(function(x){return x.id!==v});save();close();render()}}
+  else if(a==='addpo')form('po');
   else if(a==='addw'){$('#wl').insertAdjacentHTML('beforeend',wrow());upd()}
   else if(a==='addp'){$('#pyl').insertAdjacentHTML('beforeend',payrow());upd()}
   else if(a==='addpay'){var jj=find('jobs',v);sheet('<h3>ثبت وجه</h3><div class="mute">'+esc(jj.customer)+' · الباقی '+fa(remain(jj))+'</div>'+fld('مبلغ','f_pa',remain(jj),1)+'<label>تاریخ</label>'+dp(today(),'f_pd')+'<div class="two"><button data-act="savepay" data-v="'+v+'">ذخیره</button><button class="sec" data-act="close">بستن</button></div>')}
@@ -241,10 +250,10 @@ document.addEventListener('click',function(ev){
     function ok(){m.textContent='کپی شد. حالا جایی نگهش دار.'}
     function fb(){var ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');ok()}catch(e){m.textContent='کپی نشد.'}ta.remove()}
     if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(ok,fb)}else fb()}
-  else if(a==='restore'){try{var d=JSON.parse($('#rst').value);if(!d||!Array.isArray(d.jobs)||!Array.isArray(d.refs)||!Array.isArray(d.exp))throw 0;if(confirm('اطلاعات فعلی با بکاپ جایگزین میشه. ادامه؟')){S=d;S.tr=S.tr||[];save();render()}}catch(e){alert('متن بکاپ معتبر نیست.')}}
+  else if(a==='restore'){try{var d=JSON.parse($('#rst').value);if(!d||!Array.isArray(d.jobs)||!Array.isArray(d.refs)||!Array.isArray(d.exp))throw 0;if(confirm('اطلاعات فعلی با بکاپ جایگزین میشه. ادامه؟')){S=d;S.tr=S.tr||[];S.po=S.po||[];save();render()}}catch(e){alert('متن بکاپ معتبر نیست.')}}
 });
 document.addEventListener('change',function(ev){if(ev.target.dataset&&ev.target.dataset.act==='period'){period=ev.target.value;render()}if(ev.target.dataset&&ev.target.dataset.act==='ledf'){ledF=ev.target.value;render()}});
-S.tr=S.tr||[];
+S.tr=S.tr||[];S.po=S.po||[];
 S.jobs.forEach(function(j){if(!j.pays)j.pays=j.paid?[{amt:jobTotal(j),date:j.date}]:[];if(!j.wages)j.wages=[{name:'دستمزد',amt:j.labor}]});
 $('#sh').addEventListener('input',upd);$('#sh').addEventListener('change',upd);
 render();
